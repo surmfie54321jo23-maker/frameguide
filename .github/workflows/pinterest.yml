@@ -1,0 +1,31 @@
+name: Sync Pinterest boards
+on:
+  schedule:
+    - cron: '17 */3 * * *' # every 3 hours
+  workflow_dispatch:
+    inputs:
+      test_url:
+        description: 'Optional: check one board link without saving'
+        required: false
+        default: ''
+  push:
+    paths: ['pinterest-boards.txt', 'scripts/pinterest.mjs', '.github/workflows/pinterest.yml']
+permissions:
+  contents: write
+concurrency: pinterest-sync
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/pinterest.mjs
+        env:
+          TEST_URL: ${{ inputs.test_url }}
+      - name: Save pinterest.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pinterest.json
+          git diff --cached --quiet || (git commit -m "Update Pinterest boards" && git push)

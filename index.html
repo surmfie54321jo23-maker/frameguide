@@ -756,6 +756,7 @@ const S = {
   keys: ls.get('keys', { pexels: '', unsplash: '' }),
   srcOn: ls.get('srcOn', { openverse: true, pexels: true, unsplash: true }),
   text: ls.get('text', ''), tags: ls.get('tags', { subject: 'Solo' }),
+  mode: ls.get('mode', 'web'), pin: { data: null, board: 'all', err: '' },
   results: [], pages: {}, more: false, loading: false, notice: '', errors: {},
   selecting: false, sel: new Set(),
   boards: {}, poses: {}, order: [],
@@ -806,7 +807,7 @@ const SOURCES = {
       const u = new URL('https://api.pexels.com/v1/search');
       Object.entries({ query: q, page, per_page: 24 }).forEach(([k, v]) => u.searchParams.set(k, v));
       if (tall()) u.searchParams.set('orientation', 'portrait');
-      const r = await fetch(u, { headers: { Authorization: S.keys.pexels } });
+      let r; try { r = await fetch(u, { headers: { Authorization: S.keys.pexels } }); } catch { throw new Error('couldn’t reach Pexels from this browser; press Test in Sources'); }
       if (r.status === 401 || r.status === 403) throw new Error('Pexels key was refused, check it under Sources');
       if (!r.ok) throw new Error(`Pexels ${r.status}`);
       const j = await r.json();
@@ -834,6 +835,21 @@ const SOURCES = {
       })) };
     },
   },
+};
+// ── Your Pinterest boards: synced every few hours by a GitHub Action from the boards' public RSS feeds ──
+const PIN_URLS = ['https://raw.githubusercontent.com/surmfie54321jo23-maker/frameguide/main/pinterest.json?t=' + Date.now(), 'pinterest.json?t=' + Date.now()];
+async function loadPins() {
+  for (const u of PIN_URLS) { try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) { S.pin.data = await r.json(); ls.set('pinCache', S.pin.data); S.pin.err = ''; return; } } catch {} }
+  S.pin.data = ls.get('pinCache', null); S.pin.err = S.pin.data ? 'Offline: showing your last synced pins.' : 'Couldn’t load your Pinterest boards.';
+}
+const pinItems = () => {
+  const bs = (S.pin.data?.boards || []).filter(b => S.pin.board === 'all' || b.source === S.pin.board);
+  const q = S.text.trim().toLowerCase(), seen = new Set(), out = [];
+  for (const b of bs) for (const p of b.pins) {
+    if (seen.has(p.id) || (q && !(`${p.title} ${p.note}`.toLowerCase().includes(q)))) continue; seen.add(p.id);
+    out.push({ id: 'pinterest:' + p.id, source: 'pinterest', thumb: p.thumb || p.img, full: p.img, w: 0, h: 0, alt: p.title || p.note || 'Pin', credit: b.name, creditUrl: b.url, page: p.link, via: 'Pinterest', license: 'Your saved pin' });
+  }
+  return out;
 };
 const activeSources = () => Object.keys(SOURCES).filter(k => S.srcOn[k] && (!SOURCES[k].needsKey || S.keys[k]));
 
@@ -937,21 +953,40 @@ async function syncOffline(boardId) {
 // ───────────────────────── views ─────────────────────────
 function tileHtml(p, i, opts = {}) {
   const sel = S.sel.has(p.id);
-  const ratio = p.w && p.h ? Math.min(2, Math.max(.6, p.h / p.w)) : 1.3;
-  return `<div class="tile ${sel ? 'sel' : ''}" data-i="${i}" style="aspect-ratio:1/${ratio.toFixed(3)};background:${esc(p.color || '#222')}">
-    <img data-pid="${esc(p.id)}" ${opts.board ? '' : `src="${esc(p.thumb)}"`} alt="${esc(p.alt)}" loading="lazy" style="width:100%;height:100%;object-fit:cover">
+  const ratio = p.w && p.h ? Math.min(2, Math.max(.6, p.h / p.w)) : 0;
+  return `<div class="tile ${sel ? 'sel' : ''}" data-i="${i}" style="${ratio ? `aspect-ratio:1/${ratio.toFixed(3)};` : 'min-height:120px;'}background:${esc(p.color || '#222')}">
+    <img data-pid="${esc(p.id)}" ${opts.board ? '' : `src="${esc(p.thumb)}"`} alt="${esc(p.alt)}" loading="lazy" style="width:100%;${ratio ? 'height:100%;' : ''}object-fit:cover">
     <span class="src">${esc(p.via || p.source)}${p.stored ? ' · offline ✓' : ''}</span>
     ${S.selecting ? '<span class="tick">✓</span>' : opts.board ? '' : `<button class="save" data-save="${i}" aria-label="Save to a shoot">${ICON.save}</button>`}
   </div>`;
 }
 const ICON = { save: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M6 3h12v18l-6-4-6 4z"/></svg>' };
 
+function modeSwitch() {
+  return `<div class="row" style="margin-top:12px"><button class="chip ${S.mode === 'web' ? 'on' : ''}" data-mode="web">Search the web</button><button class="chip ${S.mode === 'pins' ? 'on' : ''}" data-mode="pins">My Pinterest</button></div>`;
+}
+function pinsView() {
+  const d = S.pin.data, boards = d?.boards || [], items = pinItems();
+  S.results = items;
+  const chips = `<div class="chips"><button class="chip ${S.pin.board === 'all' ? 'on' : ''}" data-pb="all">All boards</button>${boards.map(b => `<button class="chip ${S.pin.board === b.source ? 'on' : ''}" data-pb="${esc(b.source)}">${esc(b.name)} (${b.pins.length})</button>`).join('')}</div>`;
+  const status = !d ? (S.pin.err ? `<p class="bad">${esc(S.pin.err)}</p>` : '<p class="empty">Loading your boards…</p>') :
+    !boards.length ? `<div class="card stack"><b>No Pinterest boards connected yet.</b><span class="muted">Send me your public board links in our chat, or add them yourself in <a href="https://github.com/surmfie54321jo23-maker/frameguide/edit/main/pinterest-boards.txt" target="_blank" rel="noopener">pinterest-boards.txt</a> (one per line). They sync automatically every 3 hours.</span></div>` :
+    `<div class="faint">Synced ${new Date(d.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · newest pins from each board, updated every 3 hours${S.pin.err ? ' · ' + esc(S.pin.err) : ''}${boards.some(b => !b.ok) ? ` · <span class="bad">${boards.filter(b => !b.ok).map(b => esc(b.name) + ': ' + esc(b.error)).join('; ')}</span>` : ''}</div>`;
+  return `<div class="spread"><h1>Find poses</h1><button class="btn sm ${S.selecting ? 'primary' : ''}" id="selMode">${S.selecting ? 'Done' : 'Select'}</button></div>
+  ${modeSwitch()}
+  <form id="sform" class="row" style="margin:12px 0"><input id="q" placeholder="Filter your pins: gown, stairs, court…" value="${esc(S.text)}" style="flex:1"><button class="btn primary">Filter</button></form>
+  ${boards.length ? chips : ''}${status}
+  <div class="grid" id="grid">${items.map((p, i) => tileHtml(p, i)).join('')}</div>
+  ${d && boards.length && !items.length ? '<p class="empty">No pins match.</p>' : ''}`;
+}
 function findView() {
+  if (S.mode === 'pins') return pinsView();
   const srcs = activeSources();
   const chipRows = Object.entries(GROUPS).filter(([k]) => k !== 'moment' || isQuince()).map(([k, vals]) => `<div class="fl"><b>${LABEL[k]}</b><div class="chips">${vals.map(v => `<button class="chip ${S.tags[k] === v ? 'on' : ''}" data-tag="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div></div>`).join('');
   const errs = Object.entries(S.errors).map(([s, e]) => `${SOURCES[s].name}: ${esc(e)}`).join(' · ');
   const keyHint = !S.keys.pexels && !S.keys.unsplash ? `<div class="card row" style="margin-top:12px"><span style="flex:1">Showing Openverse (Creative Commons photos, no key needed). Add a free Pexels or Unsplash key for far better pose photos.</span><button class="btn sm primary" data-go="keys">Add a key</button></div>` : '';
   return `<div class="spread"><h1>Find poses</h1><button class="btn sm ${S.selecting ? 'primary' : ''}" id="selMode">${S.selecting ? 'Done' : 'Select'}</button></div>
+  ${modeSwitch()}
   <form id="sform" class="row" style="margin:12px 0"><input id="q" placeholder="Search: leaning on wall, beach, veil, bench…" value="${esc(S.text)}" style="flex:1"><button class="btn primary">Search</button></form>
   <div class="stack" style="gap:8px">${chipRows}</div>
   <div class="faint" style="margin-top:8px">Searching ${srcs.map(s => SOURCES[s].name).join(', ') || 'nothing (turn on a source)'} for “${esc(buildQuery())}”</div>
@@ -1036,8 +1071,9 @@ function keysView() {
   const src = (k, title, how) => `<div class="card stack"><div class="spread"><h2>${title}</h2><label class="row" style="gap:6px"><input type="checkbox" data-src="${k}" ${S.srcOn[k] ? 'checked' : ''} style="width:22px;min-height:22px"> On</label></div>${how}</div>`;
   return `<h1>Sources</h1><p class="muted">Every photo comes from an official API, searched straight from this browser. Keys are kept only on this device.</p>
   <div class="stack">
-  ${src('pexels', 'Pexels (recommended)', `<p class="muted" style="margin:0">Free, instant. 1) Open <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> and sign in or join. 2) Click “Your API Key”, describe it as a personal pose reference tool. 3) Copy the key and paste it here.</p><input id="kpexels" placeholder="Paste your Pexels API key" value="${esc(S.keys.pexels)}" autocomplete="off">`)}
+  ${src('pexels', 'Pexels (recommended)', `<p class="muted" style="margin:0">Free, instant. 1) Open <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> and sign in or join. 2) Click “Your API Key”, describe it as a personal pose reference tool. 3) Copy the key and paste it here.</p><div class="row" style="flex-wrap:nowrap"><input id="kpexels" placeholder="Paste your Pexels API key" value="${esc(S.keys.pexels)}" autocomplete="off" style="flex:1"><button class="btn" id="testPexels" type="button">Test</button></div><div id="pxmsg" class="faint">Pexels keys don’t expire. If searches fail, press Test.</div>`)}
   ${src('unsplash', 'Unsplash', `<p class="muted" style="margin:0">Free. 1) Open <a href="https://unsplash.com/oauth/applications" target="_blank" rel="noopener">unsplash.com/oauth/applications</a> and sign in. 2) “New Application”, accept the terms, name it “FrameGuide personal”. 3) Copy the <b>Access Key</b> (not the Secret key) and paste it here. Demo keys allow 50 searches an hour.</p><input id="kunsplash" placeholder="Paste your Unsplash Access Key" value="${esc(S.keys.unsplash)}" autocomplete="off">`)}
+  <div class="card stack"><h2>Pinterest (your boards)</h2><p class="muted" style="margin:0">Your public Pinterest boards sync into “Find poses → My Pinterest” every 3 hours, using Pinterest’s own board feeds (newest ~25 pins per sync, older ones are kept). Secret boards can’t be synced this way. To add boards, send me the links, or edit <a href="https://github.com/surmfie54321jo23-maker/frameguide/edit/main/pinterest-boards.txt" target="_blank" rel="noopener">pinterest-boards.txt</a> (one link per line). <a href="https://github.com/surmfie54321jo23-maker/frameguide/actions/workflows/pinterest.yml" target="_blank" rel="noopener">Sync now</a> (Run workflow).</p></div>
   ${src('openverse', 'Openverse', `<p class="muted" style="margin:0">No key needed. Creative Commons photos (mostly Flickr and Wikimedia) from WordPress’s open search. Check each photo’s license before using it beyond reference.</p>`)}
   <div class="row"><button class="btn primary" id="saveKeys">Save and search</button><span class="faint" id="kmsg"></span></div>
   </div>`;
@@ -1069,7 +1105,9 @@ const currentList = () => S.tab === 'shoots' && S.board ? S.boards[S.board].pose
 
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-i],[data-tab],label'); if (!t) return;
-  if (t.dataset.tab) { S.tab = t.dataset.tab; S.selecting = false; S.sel.clear(); render(); scrollTo(0, 0); if (S.tab === 'find' && !S.results.length) runSearch(true); return; }
+  if (t.dataset.tab) { S.tab = t.dataset.tab; S.selecting = false; S.sel.clear(); render(); scrollTo(0, 0); if (S.tab === 'find' && !S.results.length) S.mode === 'pins' ? loadPins().then(render) : runSearch(true); return; }
+  if (t.dataset.mode) { S.mode = t.dataset.mode; ls.set('mode', S.mode); S.sel.clear(); S.results = []; if (S.mode === 'pins') { render(); await loadPins(); render(); } else runSearch(true); return; }
+  if (t.dataset.pb) { S.pin.board = t.dataset.pb; render(); return; }
   if (t.dataset.go) { S.tab = t.dataset.go; render(); return; }
   if (t.dataset.tag) { const { tag, v } = t.dataset; S.tags[tag] = S.tags[tag] === v ? undefined : v; if (!isQuince()) S.tags.moment = undefined; ls.set('tags', S.tags); runSearch(true); return; }
   if (t.dataset.save) { e.stopPropagation(); pickBoard([S.results[+t.dataset.save]]); return; }
@@ -1096,16 +1134,24 @@ document.addEventListener('click', async e => {
       S.tab = 'find'; render(); runSearch(true); break;
     }
     case 'backupBtn': backupSheet(); break;
+    case 'testPexels': {
+      const k = $('#kpexels').value.trim(), m = $('#pxmsg'); if (!k) { m.textContent = 'Paste a key first.'; break; }
+      m.textContent = 'Testing…';
+      try { const r = await fetch('https://api.pexels.com/v1/search?query=portrait&per_page=1', { headers: { Authorization: k } });
+        m.innerHTML = r.ok ? '<span style="color:var(--ok)">Key works.</span> Press “Save and search”.' : r.status === 401 || r.status === 403 ? '<span class="bad">Pexels refused this key.</span> Copy it again from pexels.com/api (no spaces).' : r.status === 429 ? '<span class="bad">Pexels hourly/monthly limit reached.</span> It resets on its own.' : `<span class="bad">Pexels answered ${r.status}.</span>`;
+      } catch { m.innerHTML = '<span class="bad">Couldn’t reach Pexels from this browser</span> (no connection, or a content blocker). Try another network or browser.'; }
+      break;
+    }
   }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
-  if (e.target.id === 'sform') { S.text = $('#q').value; ls.set('text', S.text); runSearch(true); }
+  if (e.target.id === 'sform') { S.text = $('#q').value; ls.set('text', S.text); S.mode === 'pins' ? render() : runSearch(true); }
   if (e.target.id === 'newBoard') { const v = $('#nb').value; if (!v.trim()) return; S.board = await createBoard(v); render(); }
   if (e.target.id === 'coords') setCoords($('#ll').value);
 });
 document.addEventListener('change', async e => { if (e.target.id === 'files') { await addFiles([...e.target.files]); } });
-addEventListener('scroll', () => { if (S.tab === 'find' && S.more && !S.loading && innerHeight + scrollY > document.body.scrollHeight - 900) runSearch(false); }, { passive: true });
+addEventListener('scroll', () => { if (S.tab === 'find' && S.mode === 'web' && S.more && !S.loading && innerHeight + scrollY > document.body.scrollHeight - 900) runSearch(false); }, { passive: true });
 // drag photos from the desktop or another tab onto a shoot
 addEventListener('dragover', e => { if (S.tab === 'shoots' && S.board) e.preventDefault(); });
 addEventListener('drop', async e => {
@@ -1244,7 +1290,7 @@ document.addEventListener('visibilitychange', async () => { if (document.visibil
 // ───────────────────────── start ─────────────────────────
 (async () => {
   try { await loadBoards(); } catch (e) { console.warn('storage unavailable', e); }
-  render(); runSearch(true);
+  render(); S.mode === 'pins' ? loadPins().then(render) : runSearch(true);
   addEventListener('online', () => S.order.forEach(syncOffline));
   // A thumbnail that fails falls back to the full image; if that fails too, hide the tile.
   document.addEventListener('error', e => {

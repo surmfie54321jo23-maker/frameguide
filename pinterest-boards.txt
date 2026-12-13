@@ -1,0 +1,3 @@
+# One public Pinterest board (or profile) link per line, e.g.
+# https://www.pinterest.com/yourname/quinceanera-poses/
+# A profile link (https://www.pinterest.com/yourname/) pulls your newest pins from all boards.
