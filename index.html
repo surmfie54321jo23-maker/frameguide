@@ -772,11 +772,15 @@ const GROUPS = {
   framing: ['Close-up', 'Half-body', 'Full-body'],
   vibe: ['Candid', 'Editorial', 'Moody', 'Dynamic'],
   lighting: ['Golden Hour', 'Studio', 'Hard Light'],
-  genre: ['Portrait', 'Couples', 'Editorial', 'Street', 'Wedding'],
+  genre: ['Quinceañera', 'Portrait', 'Couples', 'Editorial', 'Street', 'Wedding'],
+  moment: ['Gown portrait', 'Grand entrance', 'Court', 'Father-daughter dance', 'Shoe & tiara', 'Family', 'Last doll'],
 };
-const LABEL = { subject: 'Subjects', framing: 'Framing', vibe: 'Vibe', lighting: 'Lighting', genre: 'Genre' };
-const TERMS = { Solo: 'model portrait pose', Couple: 'couple', Family: 'family portrait', Group: 'group of friends', 'Close-up': 'close-up face', 'Half-body': 'portrait', 'Full-body': 'full body pose', Candid: 'candid', Editorial: 'editorial fashion', Moody: 'moody', Dynamic: 'movement', 'Golden Hour': 'golden hour', Studio: 'studio', 'Hard Light': 'hard light shadow', Portrait: 'portrait', Couples: 'couple', Street: 'street', Wedding: 'wedding' };
-const buildQuery = () => { const w = [S.text.trim(), ...Object.values(S.tags).filter(Boolean).map(t => TERMS[t])].join(' ').toLowerCase().split(/\s+/).filter(Boolean); return [...new Set(w)].join(' ') || 'portrait pose'; };
+const LABEL = { subject: 'Subjects', framing: 'Framing', vibe: 'Vibe', lighting: 'Lighting', genre: 'Genre', moment: 'Quince' };
+const isQuince = () => S.tags.genre === 'Quinceañera';
+const TERMS = { Solo: 'model portrait pose', Couple: 'couple', Family: 'family portrait', Group: 'group of friends', 'Close-up': 'close-up face', 'Half-body': 'portrait', 'Full-body': 'full body pose', Candid: 'candid', Editorial: 'editorial fashion', Moody: 'moody', Dynamic: 'movement', 'Golden Hour': 'golden hour', Studio: 'studio', 'Hard Light': 'hard light shadow', Portrait: 'portrait', Couples: 'couple', Street: 'street', Wedding: 'wedding', 'Quinceañera': 'quinceanera',
+  'Gown portrait': 'gown', 'Grand entrance': 'staircase', Court: 'friends', 'Father-daughter dance': 'father dance', 'Shoe & tiara': 'tiara', Family: 'family portrait', 'Last doll': 'doll' };
+const buildQuery = () => {
+  if (isQuince()) { const w = [S.text.trim(), 'quinceanera', TERMS[S.tags.moment] || '', S.tags.lighting === 'Golden Hour' ? 'sunset' : ''].join(' ').toLowerCase().split(/\s+/).filter(Boolean); return [...new Set(w)].join(' '); } const w = [S.text.trim(), ...Object.values(S.tags).filter(Boolean).map(t => TERMS[t])].join(' ').toLowerCase().split(/\s+/).filter(Boolean); return [...new Set(w)].join(' ') || 'portrait pose'; };
 const tall = () => ['Full-body', 'Half-body'].includes(S.tags.framing) && !['Group', 'Family'].includes(S.tags.subject);
 
 // ───────────────────────── sources (official APIs, called from your browser) ─────────────────────────
@@ -860,6 +864,8 @@ const CUES = {
   Couple: ['Forehead to forehead, eyes closed, breathe together.', 'Walk toward me holding hands; whisper something ridiculous.', 'Hug from behind, chin on the shoulder, both look at the horizon.', 'Slow sway, like you’re dancing to a song only you hear.', 'Nose to cheek, now laugh at whatever comes to mind.', 'Hold hands, pull gently apart, then look back at each other.', 'One of you looks at the camera, the other only at them.', 'Go in for a kiss, stop halfway, and smile.'],
   Family: ['Everyone squeeze in closer than feels normal.', 'Kids, whisper a secret in Mom’s or Dad’s ear.', 'Walk toward me together, holding hands in a chain.', 'Lift the little one between you on three.', 'Everyone look at the youngest and laugh.'],
   Group: ['Stagger heights: tallest in the middle.', 'Walk toward me mid-conversation, don’t look at the camera.', 'Arms around shoulders, now everyone lean left.', 'Tell the person next to you the worst joke you know.'],
+  Quince: ['Hold the skirt out to the side and turn slowly on my count.', 'Look down at the gown, then up at me with a soft smile.', 'Hand on your tiara, chin over your shoulder toward me.', 'Lift the skirt a little and take one slow step toward me.', 'Sit with the gown fanned out around you, hands resting in your lap.', 'Hold your bouquet at your waist, elbows soft, shoulders down.', 'Walk toward me and let the skirt swing, eyes on the horizon.', 'Stand three-quarters to me, back hand on your hip, chin forward.'],
+  QuinceMoment: { 'Grand entrance': 'One hand on the rail, come down one step at a time, eyes up at me.', Court: 'Court, make a V behind her: damas in front, chambelanes behind, everyone turn in toward her.', 'Father-daughter dance': 'Dad, take her hand and twirl her slowly; both look at each other, not me.', 'Shoe & tiara': 'Mom, hold the tiara just above her head and pause; mija, eyes closed, smile.', Family: 'Everyone in close around her; parents, one hand on her shoulders.', 'Last doll': 'Hold the doll at your chest, look down at it, then slowly up at me.', 'Gown portrait': 'Spread the skirt wide, shoulders back, look just past the lens.' },
   Candid: ['Forget I’m here for ten seconds, just talk.'], Editorial: ['Sharp angles: elbows out, chin up, no smile.'], Moody: ['Look down and let the shadow take half your face.'], Dynamic: ['Spin on three and let your clothes fly.'],
 };
 const LENS = { 'Close-up': '85mm (or 105–135mm) · f/1.8–2.8', 'Half-body': '50–85mm · f/2–2.8', 'Full-body': '35–50mm · f/2.8–4', Group: '24–35mm · f/4–5.6', Family: '35mm · f/2.8–4', def: '50mm · f/2–2.8' };
@@ -869,14 +875,16 @@ function inferTags(p, base) {
   const t = { ...base }, a = (p.alt || '').toLowerCase();
   if (!t.subject) t.subject = /couple|bride|groom|lovers|husband|wife|boyfriend|girlfriend/.test(a) ? 'Couple' : /family|mother|father|kid|child|baby/.test(a) ? 'Family' : /group|friends|team/.test(a) ? 'Group' : 'Solo';
   if (!t.framing) t.framing = /close|face|headshot/.test(a) ? 'Close-up' : /standing|walking|full body|jumping|dancing/.test(a) ? 'Full-body' : undefined;
+  if (!t.genre && /quince|quinceañera|quinceanera|xv años/.test(a)) t.genre = 'Quinceañera';
   if (!t.lighting) t.lighting = /sunset|sunrise|golden/.test(a) ? 'Golden Hour' : /studio/.test(a) ? 'Studio' : undefined;
   return t;
 }
 function guide(p, base = S.tags) {
-  const tags = inferTags(p, base), h = hash(p.id), bank = CUES[tags.subject] || CUES.Solo, cues = [];
-  if (tags.vibe && CUES[tags.vibe]) cues.push(CUES[tags.vibe][0]);
+  const tags = inferTags(p, base.moment === 'Court' ? { ...base, subject: 'Group' } : base.moment === 'Family' ? { ...base, subject: 'Family' } : base), h = hash(p.id), quince = tags.genre === 'Quinceañera', bank = quince ? CUES.Quince : CUES[tags.subject] || CUES.Solo, cues = [];
+  if (quince && CUES.QuinceMoment[tags.moment]) cues.push(CUES.QuinceMoment[tags.moment]);
+  else if (tags.vibe && CUES[tags.vibe]) cues.push(CUES[tags.vibe][0]);
   for (let i = 0; cues.length < 3 && i < bank.length; i++) { const c = bank[(h + i * 3) % bank.length]; if (!cues.includes(c)) cues.push(c); }
-  return { tags, cues, lens: LENS[['Group', 'Family'].includes(tags.subject) ? tags.subject : tags.framing] || LENS.def, light: LIGHT[tags.lighting] || LIGHT.def };
+  return { tags, cues, lens: LENS[tags.moment === 'Court' ? 'Group' : tags.moment === 'Family' ? 'Family' : ['Group', 'Family'].includes(tags.subject) ? tags.subject : tags.framing] || LENS.def, light: LIGHT[tags.lighting] || LIGHT.def };
 }
 
 // ───────────────────────── boards + offline images ─────────────────────────
@@ -940,7 +948,7 @@ const ICON = { save: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none
 
 function findView() {
   const srcs = activeSources();
-  const chipRows = Object.entries(GROUPS).map(([k, vals]) => `<div class="fl"><b>${LABEL[k]}</b><div class="chips">${vals.map(v => `<button class="chip ${S.tags[k] === v ? 'on' : ''}" data-tag="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div></div>`).join('');
+  const chipRows = Object.entries(GROUPS).filter(([k]) => k !== 'moment' || isQuince()).map(([k, vals]) => `<div class="fl"><b>${LABEL[k]}</b><div class="chips">${vals.map(v => `<button class="chip ${S.tags[k] === v ? 'on' : ''}" data-tag="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div></div>`).join('');
   const errs = Object.entries(S.errors).map(([s, e]) => `${SOURCES[s].name}: ${esc(e)}`).join(' · ');
   const keyHint = !S.keys.pexels && !S.keys.unsplash ? `<div class="card row" style="margin-top:12px"><span style="flex:1">Showing Openverse (Creative Commons photos, no key needed). Add a free Pexels or Unsplash key for far better pose photos.</span><button class="btn sm primary" data-go="keys">Add a key</button></div>` : '';
   return `<div class="spread"><h1>Find poses</h1><button class="btn sm ${S.selecting ? 'primary' : ''}" id="selMode">${S.selecting ? 'Done' : 'Select'}</button></div>
@@ -1063,7 +1071,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-i],[data-tab],label'); if (!t) return;
   if (t.dataset.tab) { S.tab = t.dataset.tab; S.selecting = false; S.sel.clear(); render(); scrollTo(0, 0); if (S.tab === 'find' && !S.results.length) runSearch(true); return; }
   if (t.dataset.go) { S.tab = t.dataset.go; render(); return; }
-  if (t.dataset.tag) { const { tag, v } = t.dataset; S.tags[tag] = S.tags[tag] === v ? undefined : v; ls.set('tags', S.tags); runSearch(true); return; }
+  if (t.dataset.tag) { const { tag, v } = t.dataset; S.tags[tag] = S.tags[tag] === v ? undefined : v; if (!isQuince()) S.tags.moment = undefined; ls.set('tags', S.tags); runSearch(true); return; }
   if (t.dataset.save) { e.stopPropagation(); pickBoard([S.results[+t.dataset.save]]); return; }
   if (t.dataset.i != null) { const i = +t.dataset.i, list = currentList(); if (S.selecting) { const id = list[i].id; S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); t.classList.toggle('sel'); renderSelBar(); } else openViewer(list, i, S.board && S.tab === 'shoots' ? S.boards[S.board].name : 'Find poses'); return; }
   if (t.dataset.board) { S.board = t.dataset.board; render(); scrollTo(0, 0); syncOffline(S.board); return; }
