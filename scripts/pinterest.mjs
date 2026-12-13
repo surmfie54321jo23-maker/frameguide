@@ -9,7 +9,7 @@ const list = TEST ? [TEST] : (await readFile('pinterest-boards.txt', 'utf8').cat
   .split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
 const prev = JSON.parse(await readFile('pinterest.json', 'utf8').catch(() => '{"boards":[]}'));
 
-const decode = s => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim();
+const decode = s => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&').trim();
 const tag = (xml, name) => { const m = xml.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`)); return m ? decode(m[1]) : ''; };
 
 function feedUrl(raw) {
@@ -33,7 +33,7 @@ for (const raw of list) {
       const img = (desc.match(/<img[^>]+src="([^"]+)"/) || [])[1];
       if (!img) return null;
       const id = (link.match(/\/pin\/(\d+)/) || [])[1] || img;
-      return { id, link, title: tag(body, 'title'), note: desc.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300), img: img.replace(/\/(\d+x|originals)\//, '/736x/'), thumb: img.replace(/\/(\d+x|originals)\//, '/236x/'), date: tag(body, 'pubDate') };
+      return { id, link, title: decode(tag(body, 'title')).slice(0, 140), note: decode(desc).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300), img: img.replace(/\/(\d+x|originals)\//, '/736x/'), thumb: img.replace(/\/(\d+x|originals)\//, '/236x/'), date: tag(body, 'pubDate') };
     }).filter(Boolean);
     const seen = new Set(items.map(p => p.id));
     const pins = [...items, ...(old?.pins || []).filter(p => !seen.has(p.id))].slice(0, MAX_PINS);
